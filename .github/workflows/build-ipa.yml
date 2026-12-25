@@ -1,0 +1,53 @@
+name: Build OpenVision IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Write Config files
+        run: |
+          cat << 'EOF' > Config.xcconfig
+          DEVELOPMENT_TEAM = ${{ secrets.DEVELOPMENT_TEAM }}
+          PRODUCT_BUNDLE_IDENTIFIER = ${{ secrets.PRODUCT_BUNDLE_IDENTIFIER }}
+          META_APP_ID = ${{ secrets.META_APP_ID }}
+          CLIENT_TOKEN = ${{ secrets.CLIENT_TOKEN }}
+          APP_LINK_URL_SCHEME = ${{ secrets.APP_LINK_URL_SCHEME }}
+          EOF
+          cp OpenVision/Config/Config.swift.example OpenVision/Config/Config.swift
+
+      - name: Install xcodegen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build app (unsigned)
+        run: |
+          xcodebuild \
+            -scheme OpenVision \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA
+        run: |
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -name "OpenVision.app" -maxdepth 1 | head -n 1)
+          mkdir -p ipa_out/Payload
+          cp -R "$APP_PATH" ipa_out/Payload/
+          cd ipa_out && zip -qr ../OpenVision.ipa Payload
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenVision-ipa
+          path: OpenVision.ipa
